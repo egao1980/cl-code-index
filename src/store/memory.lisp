@@ -1,0 +1,57 @@
+(defpackage #:cl-code-index/src/store/memory
+  (:use #:cl
+        #:cl-code-index/src/store/protocol
+        #:cl-code-index/src/types)
+  (:export #:memory-store #:make-memory-store))
+(in-package #:cl-code-index/src/store/memory)
+
+(defclass memory-store ()
+  ((entries :initform (make-hash-table :test #'equal)
+            :reader store-entries)
+   (lock :initform (bt2:make-lock :name "memory-store-lock")
+         :reader store-lock)))
+
+(defun make-memory-store ()
+  (make-instance 'memory-store))
+
+(defmethod put-entry ((store memory-store) key entry)
+  (bt2:with-lock-held ((store-lock store))
+    (setf (gethash key (store-entries store)) entry)))
+
+(defmethod get-entry ((store memory-store) key)
+  (bt2:with-lock-held ((store-lock store))
+    (gethash key (store-entries store))))
+
+(defmethod query-entries ((store memory-store) &key kind name file)
+  (bt2:with-lock-held ((store-lock store))
+    (let ((results '()))
+      (maphash (lambda (k v)
+                 (declare (ignore k))
+                 (when (and (or (null kind)
+                                (and (definition-p v)
+                                     (eq kind (definition-kind v))))
+                            (or (null name)
+                                (and (definition-p v)
+                                     (search name (definition-name v) :test #'char-equal))
+                                (and (reference-p v)
+                                     (search name (reference-name v) :test #'char-equal)))
+                            (or (null file)
+                                (and (definition-p v)
+                                     (string= file (location-file (definition-location v))))
+                                (and (reference-p v)
+                                     (string= file (location-file (reference-location v))))))
+                   (push v results)))
+               (store-entries store))
+      (nreverse results))))
+
+(defmethod clear-index ((store memory-store) &key file)
+  (bt2:with-lock-held ((store-lock store))
+    (if file
+        (maphash (lambda (k v)
+                   (when (or (and (definition-p v)
+                                  (string= file (location-file (definition-location v))))
+                             (and (reference-p v)
+                                  (string= file (location-file (reference-location v)))))
+                     (remhash k (store-entries store))))
+                 (store-entries store))
+        (clrhash (store-entries store)))))
