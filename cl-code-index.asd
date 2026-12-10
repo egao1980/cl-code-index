@@ -15,4 +15,6 @@
                "cl-code-index/tests/store-test"
                "cl-code-index/tests/grep-test"
                "cl-code-index/tests/vector-store-test")
-  :perform (test-op (o c) (symbol-call :rove :run c)))
+  :perform (test-op (o c)
+             (unless (symbol-call :rove :run c)
+               (error "tests failed for ~A" (component-name c)))))
